@@ -61,3 +61,31 @@ table.grid th, table.grid td { border: 1px solid var(--line); padding: 4px 8px; 
 table.grid th { background: #f0f2f5; font-weight: 600; }
 table.grid input { width: 100%; min-width: 70px; }
 #chart { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+
+/* 넓은 표는 가로로 밀어서 봄 (휴대폰) */
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.scroll table.grid { min-width: 520px; }
+table.grid td:first-child { white-space: nowrap; }
+#chart { display: block; height: 360px; }
+
+/* ---------- 휴대폰·좁은 화면 ---------- */
+@media (max-width: 640px) {
+  header { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; }
+  h1 { font-size: 16px; flex-basis: 100%; }
+  nav { padding: 0 4px; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch;
+    position: sticky; top: 0; z-index: 1000; }
+  nav button { padding: 12px 12px; flex: 0 0 auto; }
+  main { padding: 12px; }
+  .cards { grid-template-columns: 1fr; }
+  .legend { flex-wrap: wrap; gap: 6px 12px; }
+  .row { gap: 8px; }
+  .row label { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; }
+  .row label { min-width: 0; }
+  .row label select, .row label input { flex: 1; min-width: 0; width: 0; }
+  .spacer { display: none; }
+  button { padding: 9px 14px; }
+  input, select { font-size: 16px; padding: 7px 8px; } /* 16px 미만이면 아이폰이 확대함 */
+  #map { height: 360px; }
+  table.grid th, table.grid td { padding: 6px 8px; }
+  h2 { margin-top: 20px; }
+}

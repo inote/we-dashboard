@@ -192,14 +192,16 @@ async function drawChart() {
   fillDeviceSelects();
   const dev = $("#c-dev").value, field = $("#c-field").value, hours = $("#c-hours").value;
   const cv = $("#chart"); const ctx = cv.getContext("2d");
-  cv.width = cv.clientWidth * devicePixelRatio; cv.height = 360 * devicePixelRatio;
+  const W = cv.clientWidth, narrow = W < 600, H = narrow ? 260 : 360; // 휴대폰은 낮게
+  cv.style.height = H + "px";
+  cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
   ctx.scale(devicePixelRatio, devicePixelRatio);
-  const W = cv.clientWidth, H = 360, P = { l: 56, r: 16, t: 16, b: 32 };
+  const P = { l: narrow ? 40 : 56, r: narrow ? 8 : 16, t: 16, b: 32 };
   ctx.clearRect(0, 0, W, H); ctx.font = "12px sans-serif"; ctx.fillStyle = "#6b7480";
   if (!dev || !field) { ctx.fillText("표시할 데이터가 없습니다", P.l, 40); return; }
   const rows = await getJSON(`/api/series?dev=${encodeURIComponent(dev)}&hours=${hours}`);
   const pts = rows.filter((r) => isNum(r.data[field])).map((r) => [r.ts, r.data[field]]);
-  $("#c-info").textContent = `${dev} ${field}: ${pts.length}개 점` + (pts.length ? `, 최근 ${pts[pts.length - 1][1]}` : "");
+  $("#c-info").textContent = `${dev} ${field}: ${pts.length}개 점` + (pts.length ? `, 최근 ${+pts[pts.length - 1][1].toFixed(2)}` : "");
   if (!pts.length) { ctx.fillText("기간 안에 데이터가 없습니다", P.l, 40); return; }
   const now = Date.now() / 1000, x0 = now - hours * 3600, x1 = now;
   const dv = state.devices.find((x) => x.dev === dev);
@@ -217,8 +219,9 @@ async function drawChart() {
     ctx.beginPath(); ctx.moveTo(P.l, y); ctx.lineTo(W - P.r, y); ctx.stroke();
     ctx.fillText(v.toFixed(Math.abs(y1 - y0) < 10 ? 1 : 0), 6, y + 4);
   }
-  for (let i = 0; i <= 6; i++) {
-    const t = x0 + (x1 - x0) * i / 6, d = new Date(t * 1000);
+  const nx = narrow ? 3 : 6; // 좁은 화면은 시각 글자가 겹치지 않게 줄임
+  for (let i = 0; i <= nx; i++) {
+    const t = x0 + (x1 - x0) * i / nx, d = new Date(t * 1000);
     const s = hours > 48 ? `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}시`
       : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     ctx.fillText(s, Math.min(X(t) - 14, W - P.r - 60), H - 10);
@@ -239,6 +242,14 @@ $("#c-reload").addEventListener("click", drawChart);
 $("#c-dev").addEventListener("change", drawChart);
 $("#c-field").addEventListener("change", drawChart);
 $("#c-hours").addEventListener("change", drawChart);
+let resizeTimer = null; // 화면 크기·방향이 바뀌면 그래프를 다시 그림
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (state.tab === "chart") drawChart();
+    if (state.tab === "map" && state.map) state.map.invalidateSize();
+  }, 200);
+});
 
 // ---------- 기록 ----------
 const KIND = { status: "상태", alarm_on: "경보 발생", alarm_off: "경보 해제", resp: "명령 응답", bad_data: "잘못된 데이터" };
