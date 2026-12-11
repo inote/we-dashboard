@@ -109,11 +109,11 @@ INFO aegis_server.collector: 브로커 접속됨 192.168.1.100:1883
 
 1. `config\server.yaml`의 `web.host`를 `0.0.0.0`으로 두고 프로그램을 다시 시작합니다 (`127.0.0.1`이면 서버 PC에서만 열림).
 2. 서버 PC의 사무실 망 IP를 확인합니다: PowerShell `ipconfig` → 사무실 Wi-Fi(또는 유선) 어댑터의 IPv4 주소 (2026-12-11 확인: 사무실 Wi-Fi 192.168.219.212, 유선 192.168.1.10은 센서·브로커 시험망). 공유기에서 이 PC에 IP를 고정(DHCP 예약)해 두면 주소가 바뀌지 않습니다.
-3. 관리자 PowerShell에서 방화벽 규칙을 추가합니다. `RemoteAddress`는 사무실 망 대역으로 좁힙니다 (사무실 망: `192.168.219.0/24`, 사용자 확인 2026-12-11).
+3. 관리자 PowerShell에서 방화벽 규칙을 추가합니다. `RemoteAddress`는 사무실 망 대역으로 좁힙니다 (사무실 망: Wi-Fi `192.168.219.0/24`와 유선 `192.168.1.0/24`, 사용자 결정 2026-12-11).
 
 ```powershell
 New-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" -Direction Inbound -Protocol TCP -LocalPort 8080 `
-  -Action Allow -Profile Any -RemoteAddress 192.168.219.0/24
+  -Action Allow -Profile Any -RemoteAddress 192.168.219.0/24,192.168.1.0/24
 ```
 
 4. 휴대폰을 사무실 Wi-Fi에 연결하고 브라우저에서 `http://서버PC주소:8080/` 을 엽니다. 홈 화면에 추가하면 앱처럼 쓸 수 있습니다.
@@ -122,7 +122,7 @@ New-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" -Dire
 
 ```powershell
 Get-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" | Get-NetFirewallAddressFilter
-Set-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" -RemoteAddress 192.168.219.0/24,10.0.0.0/24   # 대역 추가 예
+Set-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" -RemoteAddress 192.168.219.0/24,192.168.1.0/24,10.0.0.0/24   # 대역 추가 예
 Disable-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)"                                        # 다시 이 PC만
 ```
 
