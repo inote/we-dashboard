@@ -68,6 +68,28 @@ table.grid input { width: 100%; min-width: 70px; }
 table.grid td:first-child { white-space: nowrap; }
 #chart { display: block; height: 360px; }
 
+/* ---------- 보고서 ---------- */
+.quick button { padding: 3px 10px; font-size: 13px; }
+.small { font-size: 12px; margin: 0 0 8px; }
+#r-title { margin: 16px 0 0; font-size: 18px; }
+#r-sub { margin: 2px 0 12px; font-size: 13px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.kpi, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.kpi { padding: 12px 14px; }
+.kpi .label { color: var(--muted); font-size: 12px; }
+.kpi .value { margin-top: 4px; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .value small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+.kpi .foot { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.panel { padding: 14px 16px; margin-bottom: 12px; }
+.panel h3 { margin: 0 0 2px; font-size: 15px; }
+.rchart { position: relative; }
+.rchart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.tip { position: absolute; pointer-events: none; opacity: 0; transform: translate(-50%, -100%);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; transition: opacity 120ms; font-size: 12px; }
+.tip b { font-size: 15px; display: block; }
+table.grid.num td:not(:first-child), table.grid.num th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+
 /* ---------- 휴대폰·좁은 화면 ---------- */
 @media (max-width: 640px) {
   header { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; }
@@ -86,6 +108,11 @@ table.grid td:first-child { white-space: nowrap; }
   button { padding: 9px 14px; }
   input, select { font-size: 16px; padding: 7px 8px; } /* 16px 미만이면 아이폰이 확대함 */
   #map { height: 360px; }
+  .kpis { grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .kpi { padding: 8px 10px; }
+  .kpi .value { font-size: 20px; }
+  .kpi .foot { font-size: 11px; }
+  .panel { padding: 12px; }
   table.grid th, table.grid td { padding: 6px 8px; }
   h2 { margin-top: 20px; }
 }

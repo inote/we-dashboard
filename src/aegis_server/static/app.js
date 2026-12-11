@@ -56,6 +56,7 @@ document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("cli
   if (state.tab === "map") showMap();
   if (state.tab === "chart") drawChart();
   if (state.tab === "log") loadEvents();
+  if (state.tab === "report") initReport();
   if (state.tab === "settings") renderSettings();
 }));
 
@@ -176,10 +177,11 @@ function fillDeviceSelects() {
     (d0 && d0.last_payload ? Object.keys(d0.last_payload).join() : "") + "|" + $("#c-dev").value;
   if (sig === state.selSig) return;
   state.selSig = sig;
-  for (const id of ["#c-dev", "#l-dev"]) {
+  for (const id of ["#c-dev", "#l-dev", "#r-dev"]) {
     const s = $(id); const cur = s.value;
     const keep = id === "#l-dev" ? [el("option", { value: "", text: "전체" })] : [];
-    s.replaceChildren(...keep, ...state.devices.map((d) => el("option", { value: d.dev, text: d.dev })));
+    s.replaceChildren(...keep, ...state.devices.map((d) => el("option", { value: d.dev,
+      text: id === "#r-dev" && d.name ? `${d.dev} · ${d.name}` : d.dev })));
     if ([...s.options].some((o) => o.value === cur)) s.value = cur;
   }
   const d = state.devices.find((x) => x.dev === $("#c-dev").value);
@@ -247,9 +249,125 @@ window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     if (state.tab === "chart") drawChart();
+    if (state.tab === "report") drawReportChart();
     if (state.tab === "map" && state.map) state.map.invalidateSize();
   }, 200);
 });
+
+// ---------- 보고서 (장비·기간별 수위) ----------
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// 보고서 날짜는 서버와 같은 한국 시간으로 표시 (기기 시간대와 무관)
+const kst = (ts) => new Date((ts + 9 * 3600) * 1000);
+const fmtShort = (ts) => { const d = kst(ts);
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+const fmtMM = (v) => (v == null ? "-" : String(+v.toFixed(1)));
+function setRange(days) {
+  const to = new Date(), from = new Date(); from.setDate(to.getDate() - (days - 1));
+  $("#r-from").value = ymd(from); $("#r-to").value = ymd(to);
+}
+function initReport() {
+  fillDeviceSelects();
+  if (!$("#r-from").value) setRange(7);
+  if (!state.report) loadReport();
+  else drawReportChart();
+}
+async function loadReport() {
+  const dev = $("#r-dev").value, from = $("#r-from").value, to = $("#r-to").value;
+  const msg = $("#r-msg");
+  if (!dev) { msg.textContent = "장비가 없습니다."; msg.className = "msg err"; return; }
+  if (!from || !to) { msg.textContent = "시작일과 종료일을 고르세요."; msg.className = "msg err"; return; }
+  msg.textContent = "불러오는 중…"; msg.className = "msg";
+  const r = await fetch(`/api/report?dev=${encodeURIComponent(dev)}&from=${from}&to=${to}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { msg.textContent = j.error || `오류 ${r.status}`; msg.className = "msg err"; return; }
+  msg.textContent = "";
+  state.report = j;
+  renderReport();
+}
+function renderReport() {
+  const j = state.report; const d = state.devices.find((x) => x.dev === j.dev);
+  $("#r-body").hidden = false;
+  $("#r-title").textContent = `${j.dev}${d && d.name ? " · " + d.name : ""} 수위 보고서`;
+  $("#r-sub").textContent = `${j.from} ~ ${j.to} · 측정 ${j.count.toLocaleString("ko-KR")}건`;
+  const kp = [["현재 수위", j.current, "기간 마지막 측정"], ["최고 수위", j.max], ["최저 수위", j.min]];
+  $("#r-kpis").replaceChildren(...kp.map(([label, p, extra]) => el("div", { class: "kpi" },
+    el("div", { class: "label", text: label }),
+    el("div", { class: "value" }, p ? fmtMM(p.v) : "-", el("small", { text: "mm" })),
+    el("div", { class: "foot", text: p ? fmtShort(p.ts) : (extra || "") }))));
+  $("#r-daily tbody").replaceChildren(...(j.daily.length ? j.daily.slice().reverse().map((x) => el("tr", {},
+    el("td", { text: x.date }), el("td", { text: x.count.toLocaleString("ko-KR") }), el("td", { text: fmtMM(x.mean) }),
+    el("td", { text: fmtMM(x.median) }), el("td", { text: fmtMM(x.max) }), el("td", { text: fmtMM(x.min) })))
+    : [el("tr", {}, el("td", { colspan: "6", class: "muted", text: "기간 안에 데이터가 없습니다" }))]));
+  drawReportChart();
+}
+function drawReportChart() {
+  const j = state.report; if (!j) return;
+  const host = $("#r-chart"), tip = $("#r-tip");
+  host.querySelectorAll("svg").forEach((x) => x.remove());
+  const pts = j.points;
+  $("#r-note").textContent = pts.length ? (pts.length < j.count
+    ? `측정 ${j.count.toLocaleString("ko-KR")}건 중 구간별 최고·최저 ${pts.length.toLocaleString("ko-KR")}점을 그렸습니다.` : "모든 측정값을 그렸습니다.")
+    : "기간 안에 데이터가 없습니다.";
+  if (!pts.length) return;
+  const W = Math.max(300, host.clientWidth), narrow = W < 600, H = narrow ? 240 : 320;
+  const P = { l: narrow ? 36 : 48, r: 12, t: 12, b: 28 };
+  const x0 = new Date(j.from + "T00:00:00+09:00").getTime() / 1000, x1 = new Date(j.to + "T00:00:00+09:00").getTime() / 1000 + 86400;
+  let y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
+  if (y0 === y1) { y0 -= 1; y1 += 1; }
+  const pad = (y1 - y0) * 0.1; y0 = Math.max(0, y0 - pad); y1 += pad;
+  const X = (t) => P.l + (t - x0) / (x1 - x0) * (W - P.l - P.r);
+  const Y = (v) => H - P.b - (v - y0) / (y1 - y0) * (H - P.t - P.b);
+  const NS = "http://www.w3.org/2000/svg";
+  const mk = (tag, a, txt) => { const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
+  const svg = mk("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "수위 추이 꺾은선 그래프", tabindex: "0" });
+  for (let i = 0; i <= 4; i++) {
+    const v = y0 + (y1 - y0) * i / 4, y = Y(v);
+    svg.append(mk("line", { x1: P.l, x2: W - P.r, y1: y, y2: y, stroke: "#e6e8ec" }));
+    svg.append(mk("text", { x: P.l - 6, y: y + 4, "text-anchor": "end", "font-size": 11, fill: "#6b7480" }, v.toFixed(y1 - y0 < 10 ? 1 : 0)));
+  }
+  const days = Math.round((x1 - x0) / 86400), maxTicks = narrow ? 4 : 8;
+  const stepDays = Math.max(1, Math.ceil(days / maxTicks));
+  if (days === 1) {
+    for (let h = 0; h <= 24; h += narrow ? 6 : 3) {
+      const t = x0 + h * 3600; svg.append(mk("text", { x: X(t), y: H - 8, "text-anchor": h === 0 ? "start" : h === 24 ? "end" : "middle", "font-size": 11, fill: "#6b7480" }, `${String(h).padStart(2, "0")}:00`));
+    }
+  } else {
+    for (let k = 0; k <= days; k += stepDays) {
+      const t = x0 + k * 86400, dd = kst(t);
+      svg.append(mk("line", { x1: X(t), x2: X(t), y1: P.t, y2: H - P.b, stroke: "#f0f1f3" }));
+      if (k < days) svg.append(mk("text", { x: X(t) + 2, y: H - 8, "font-size": 11, fill: "#6b7480" }, `${dd.getUTCMonth() + 1}/${dd.getUTCDate()}`));
+    }
+  }
+  let dpath = "";   // 30분 넘게 비면 선을 끊음
+  pts.forEach(([t, v], i) => { dpath += `${i === 0 || t - pts[i - 1][0] > 1800 ? "M" : "L"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`; });
+  svg.append(mk("path", { d: dpath, fill: "none", stroke: "#1f5fa8", "stroke-width": 1.8, "stroke-linejoin": "round" }));
+  for (const [p, c] of [[j.max, "#c62828"], [j.min, "#2e7d4f"]]) if (p) svg.append(mk("circle", { cx: X(p.ts), cy: Y(p.v), r: 4, fill: c }));
+  const cross = mk("line", { y1: P.t, y2: H - P.b, stroke: "#9aa3ad", "stroke-dasharray": "3 3", opacity: 0 });
+  const dot = mk("circle", { r: 4.5, fill: "#1f5fa8", stroke: "#fff", "stroke-width": 2, opacity: 0 });
+  svg.append(cross, dot);
+  const hide = () => { tip.style.opacity = 0; cross.setAttribute("opacity", 0); dot.setAttribute("opacity", 0); };
+  const show = (clientX) => {
+    const rc = svg.getBoundingClientRect(), sx = (clientX - rc.left) * W / rc.width;
+    const t = x0 + (sx - P.l) / (W - P.l - P.r) * (x1 - x0);
+    let lo = 0, hi = pts.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] < t) lo = m; else hi = m; }
+    const p = Math.abs(pts[lo][0] - t) < Math.abs(pts[hi][0] - t) ? pts[lo] : pts[hi];
+    const px = X(p[0]), py = Y(p[1]);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("opacity", 1);
+    dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("opacity", 1);
+    tip.replaceChildren(el("b", { text: `${fmtMM(p[1])} mm` }), document.createTextNode(fmtShort(p[0])));
+    const k = rc.width / W, left = Math.min(Math.max(px * k, 70), rc.width - 70);
+    tip.style.left = left + "px"; tip.style.top = (py * k - 8) + "px"; tip.style.opacity = 1;
+  };
+  svg.addEventListener("pointermove", (e) => show(e.clientX));
+  svg.addEventListener("pointerdown", (e) => show(e.clientX));
+  svg.addEventListener("pointerleave", hide);
+  host.append(svg);
+}
+$("#r-go").addEventListener("click", loadReport);
+$("#r-dev").addEventListener("change", loadReport);
+document.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", () => { setRange(+b.dataset.days); loadReport(); }));
 
 // ---------- 기록 ----------
 const KIND = { status: "상태", alarm_on: "경보 발생", alarm_off: "경보 해제", resp: "명령 응답", bad_data: "잘못된 데이터" };

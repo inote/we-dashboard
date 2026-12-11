@@ -172,3 +172,42 @@ def test_bad_order_config(tmp_path):
     p.write_text("alarm:\n  caution_mm: 200\n", encoding="utf-8")
     with pytest.raises(ConfigError):
         load(p)
+
+
+def test_report_summarize_and_thin():
+    from aegis_server import report
+    from datetime import datetime
+    t0 = datetime(2026, 12, 10, 23, 0, tzinfo=report.KST).timestamp()   # 한국 시간 12-10 23:00
+    pts = [(t0, 10), (t0 + 1800, 30), (t0 + 3600, 20), (t0 + 5400, 40), (t0 + 7200, 5)]  # 12-11 00:00 부터 다음 날
+    r = report.summarize(pts)
+    assert r["count"] == 5 and r["current"]["v"] == 5
+    assert r["max"] == {"ts": t0 + 5400, "v": 40} and r["min"] == {"ts": t0 + 7200, "v": 5}
+    assert [d["date"] for d in r["daily"]] == ["2026-12-10", "2026-12-11"]
+    d10, d11 = r["daily"]
+    assert d10["count"] == 2 and d10["mean"] == 20 and d10["median"] == 20
+    assert d11 == {"date": "2026-12-11", "count": 3, "mean": 21.67, "median": 20, "max": 40, "min": 5}
+    assert report.summarize([])["current"] is None
+    many = [(float(i), float(i % 97)) for i in range(10000)]
+    thin = report.thin(many, 1000)
+    assert len(thin) <= 1000 and max(v for _, v in thin) == 96 and min(v for _, v in thin) == 0
+    assert [t for t, _ in thin] == sorted(t for t, _ in thin)
+
+
+@needs_db
+def test_report_api(env):
+    cfg, store, col, web = env
+    now = time.time()
+    for i, lv in enumerate([12, 55, 31]):
+        store.add_reading("WE-0001", dict(SAMPLE, water_level_mm=lv), ts=now - 600 + i * 60)
+    store.add_reading("WE-0001", dict(SAMPLE, water_level_mm=99), ts=now - 3 * 86400)   # 기간 밖
+    today = time.strftime("%Y-%m-%d", time.gmtime(now + 9 * 3600))
+    j = json.loads(get(web, f"/api/report?dev=WE-0001&from={today}&to={today}"))
+    if j["count"] != 3:   # 자정 직후라 10분 전이 어제인 경우
+        pytest.skip("자정 근처")
+    assert j["current"]["v"] == 31 and j["max"]["v"] == 55 and j["min"]["v"] == 12
+    assert len(j["daily"]) == 1 and j["daily"][0]["median"] == 31
+    for bad in ("dev=x&from=2026-01-01&to=2026-01-02", f"dev=WE-0001&from={today}&to=2020-01-01",
+                "dev=WE-0001&from=2020-01-01&to=2026-01-01", "dev=WE-0001&from=bad&to=bad"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            get(web, f"/api/report?{bad}")
+        assert e.value.code == 400

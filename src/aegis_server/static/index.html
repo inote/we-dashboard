@@ -19,6 +19,7 @@
   <button data-tab="overview" class="on">현황</button>
   <button data-tab="map">지도</button>
   <button data-tab="chart">그래프</button>
+  <button data-tab="report">보고서</button>
   <button data-tab="log">기록</button>
   <button data-tab="settings">설정</button>
 </nav>
@@ -52,6 +53,37 @@
     </div>
     <canvas id="chart"></canvas>
     <p id="c-info" class="muted"></p>
+  </section>
+
+  <section id="tab-report" hidden>
+    <div class="row">
+      <label>장비 <select id="r-dev"></select></label>
+      <label>기간 <input type="date" id="r-from"> ~ <input type="date" id="r-to"></label>
+      <button id="r-go" class="primary">보기</button>
+    </div>
+    <div class="row quick">
+      <button data-days="1">오늘</button><button data-days="7">7일</button>
+      <button data-days="30">30일</button><button data-days="90">90일</button>
+    </div>
+    <p id="r-msg" class="msg"></p>
+    <div id="r-body" hidden>
+      <h2 id="r-title"></h2>
+      <p id="r-sub" class="muted"></p>
+      <div class="kpis" id="r-kpis"></div>
+      <div class="panel">
+        <h3>수위 추이</h3>
+        <p class="muted small" id="r-note"></p>
+        <div class="rchart" id="r-chart"><div class="tip" id="r-tip" role="status" aria-live="polite"></div></div>
+      </div>
+      <div class="panel">
+        <h3>일별 요약</h3>
+        <p class="muted small">위 그래프와 같은 데이터의 표 형태입니다. 날짜는 한국 시간 기준입니다.</p>
+        <div class="scroll"><table class="grid num" id="r-daily">
+          <thead><tr><th>날짜</th><th>측정 수</th><th>평균(mm)</th><th>중앙값(mm)</th><th>최고(mm)</th><th>최저(mm)</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+    </div>
   </section>
 
   <section id="tab-log" hidden>

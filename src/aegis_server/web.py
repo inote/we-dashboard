@@ -28,7 +28,7 @@ from importlib import resources
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from . import alarms
+from . import alarms, report
 from .config import ServerConfig
 from .store import KST, Store
 
@@ -245,6 +245,17 @@ class DashboardServer:
                             raise BadRequest("dev 형식 오류")
                         limit = min(max(int(q.get("limit", 200)), 1), 2000)
                         self._json(server.store.events(dev, limit))
+                    elif u.path == "/api/report":
+                        dev = q.get("dev", "")
+                        if not DEV_RE.fullmatch(dev):
+                            raise BadRequest("dev 형식 오류")
+                        d_from, d_to = _day(q["from"]), _day(q["to"])
+                        if d_to[0] < d_from[0]:
+                            raise BadRequest("종료일이 시작일보다 빠릅니다")
+                        if d_to[0] - d_from[0] > 366 * 86400:
+                            raise BadRequest("기간은 1년 이내로 골라 주세요")
+                        pts = server.store.level_points(dev, d_from[0], d_to[0] + 86400)
+                        self._json({"dev": dev, "from": d_from[1], "to": d_to[1], **report.summarize(pts)})
                     elif u.path == "/api/export.csv":
                         dev = q.get("dev") or None
                         if dev and not DEV_RE.fullmatch(dev):
