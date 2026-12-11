@@ -5,7 +5,7 @@ AWE-20 지표면수위센서의 데이터를 **서버 PC**에서 받아 **MariaD
 
 ```
 [AWE-20 WE-0001..] --Wi-Fi--> [Pi 3B+ Mosquitto 192.168.1.100] --유선 1883--> [서버 PC: aegis_server] --> MariaDB
-                                                                                   └-> http://127.0.0.1:8080/
+                                                                                   └-> http://서버PC주소:28000/ (사무실 망, 로그인)
 ```
 
 * 브로커·게이트웨이(라즈베리파이) 쪽: `inote/RaspberryPi_MQTT`

@@ -44,7 +44,7 @@ class DbConfig:
 @dataclass
 class WebConfig:
     host: str = "127.0.0.1"   # 이 PC에서만 열림. 다른 PC에서 보려면 0.0.0.0 + 방화벽 규칙
-    port: int = 8080
+    port: int = 28000                 # 사용자 결정 2026-12-11 (8080 대신)
     # 로그인 계정 처음 비밀번호 (사용자 결정 2026-12-11: 관리자 aegis, 보기 전용 user1).
     # 계정이 DB에 처음 만들어질 때만 쓰임. 비워 두면 무작위로 정해 config/initial_passwords.txt 에 적음
     admin_password: str | None = None
