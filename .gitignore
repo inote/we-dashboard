@@ -1,0 +1,36 @@
+# 실제 설정(MQTT·MariaDB 비밀번호). 예시 파일(*.example.*)만 올립니다.
+config/server.yaml
+config/mariadb-init.sql
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+*credentials*
+*secret*
+*password*
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+venv/
+.venv/
+.pytest_cache/
+
+# Logs / OS / editor
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# 화면 캡처 (비밀번호 등이 찍힐 수 있음)
+/스크린샷*.png
+/Screenshot*.png

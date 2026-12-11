@@ -1,0 +1,42 @@
+# =============================================================
+#  서버 PC 프로그램(aegis_server) 설정 예시.
+#  이 파일을 config/server.yaml 로 복사해서 고치세요.
+#  server.yaml 에는 비밀번호가 들어가므로 git에 올리지 않습니다(.gitignore).
+#  비밀번호를 파일에 두기 싫으면 환경 변수 AEGIS_MQTT_PASSWORD, AEGIS_DB_PASSWORD 를 쓰세요.
+# =============================================================
+
+mqtt:
+  host: 192.168.1.100        # 브로커(라즈베리파이 3B+) 유선 IP
+  port: 1883                  # 시험: 1883 + 계정. 현장 전 TLS(8884)로 바꿀 예정
+  username: server            # ACL: aegis/sensor/# 읽기, aegis/sensor/+/cmd 쓰기
+  password: "CHANGE_ME"
+  client_id: server-pc        # 같은 ID로 두 개를 띄우면 서로 끊김
+  topic_prefix: aegis/sensor
+  qos: 1
+  keepalive: 60
+
+web:
+  host: 127.0.0.1             # 이 PC에서만 열림. 같은 망 다른 PC에서 보려면 0.0.0.0 + Windows 방화벽 규칙
+  port: 8080                  # 브라우저: http://127.0.0.1:8080/
+
+alarm:
+  stale_s: 180                # 이 시간(초) 넘게 data 가 없으면 '수신 끊김' (센서 주기 약 60초)
+  # 수위 경보 4단계 처음 값 (mm, '이상'이면 해당 단계). 실행 후에는 화면 '설정' 탭에서 바꾼 값이 우선
+  interest_mm: 30             # 관심
+  caution_mm: 50              # 주의
+  warning_mm: 100             # 경계
+  critical_mm: 150            # 심각
+
+map:
+  vworld_key: ""              # 브이월드 인증키. 화면 '설정' 탭에서 넣어도 됨(DB에 저장, 그 값이 우선)
+  vworld_layer: Base          # Base / white / midnight / Hybrid / Satellite
+  center: [36.5, 127.8]       # 위치가 입력된 장비가 없을 때 처음 화면 중심 (위도, 경도)
+  zoom: 7
+
+db:                           # MariaDB (데이터베이스·계정 만들기: config/mariadb-init.example.sql)
+  host: 127.0.0.1             # 서버 PC 자신에 설치한 MariaDB
+  port: 3306
+  user: aegis
+  password: "CHANGE_ME"       # 또는 환경 변수 AEGIS_DB_PASSWORD
+  database: aegis
+retention_days: 365           # 원본 데이터 보관 기간(일). 0 이면 지우지 않음
