@@ -90,10 +90,22 @@ table.grid td:first-child { white-space: nowrap; }
 .tip b { font-size: 15px; display: block; }
 table.grid.num td:not(:first-child), table.grid.num th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 
+/* ---------- 로그인 ---------- */
+header #logout { padding: 3px 10px; font-size: 13px; }
+.login-page { display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 16px; }
+.login-box { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+.login-box h1 { font-size: 18px; }
+.login-box p { margin: 0; }
+.login-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.login-box input { font-size: 16px; padding: 8px 10px; }
+.login-box button { padding: 10px; font-size: 15px; }
+
 /* ---------- 휴대폰·좁은 화면 ---------- */
 @media (max-width: 640px) {
   header { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; }
   h1 { font-size: 16px; flex-basis: 100%; }
+  header .spacer { display: block; }
   nav { padding: 0 4px; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch;
     position: sticky; top: 0; z-index: 1000; }
   nav button { padding: 12px 12px; flex: 0 0 auto; }

@@ -13,6 +13,9 @@
   <h1>AWE-20 수위 감시</h1>
   <span id="broker" class="pill">브로커 확인 중</span>
   <span id="updated" class="muted"></span>
+  <span class="spacer"></span>
+  <span id="me" class="muted"></span>
+  <button id="logout">로그아웃</button>
 </header>
 
 <nav id="tabs">
@@ -125,6 +128,16 @@
       <label>종류 <select id="map-layer"></select></label>
       <button id="map-save" class="primary">지도 설정 저장</button>
       <span id="map-msg" class="msg"></span>
+    </div>
+
+    <h2>계정 비밀번호</h2>
+    <p class="muted">관리자 aegis는 보기와 설정 변경, user1은 보기만 할 수 있습니다. 비밀번호는 8자 이상으로 정하세요.</p>
+    <div class="row">
+      <label>계정 <select id="pw-user"></select></label>
+      <label>새 비밀번호 <input id="pw-new" type="password" autocomplete="new-password"></label>
+      <label>한 번 더 <input id="pw-new2" type="password" autocomplete="new-password"></label>
+      <button id="pw-save" class="primary">비밀번호 변경</button>
+      <span id="pw-msg" class="msg"></span>
     </div>
   </section>
 </main>

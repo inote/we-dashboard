@@ -45,6 +45,11 @@ class DbConfig:
 class WebConfig:
     host: str = "127.0.0.1"   # 이 PC에서만 열림. 다른 PC에서 보려면 0.0.0.0 + 방화벽 규칙
     port: int = 8080
+    # 로그인 계정 처음 비밀번호 (사용자 결정 2026-12-11: 관리자 aegis, 보기 전용 user1).
+    # 계정이 DB에 처음 만들어질 때만 쓰임. 비워 두면 무작위로 정해 config/initial_passwords.txt 에 적음
+    admin_password: str | None = None
+    user1_password: str | None = None
+    session_days: float = 30          # 로그인 유지 기간(일)
 
 
 @dataclass
@@ -114,6 +119,11 @@ def load(path: str | Path) -> ServerConfig:
         cfg.db.password = env_db
     if cfg.db.password in ("", "CHANGE_ME"):
         cfg.db.password = None
+    for k in ("admin_password", "user1_password"):
+        if getattr(cfg.web, k) in ("", "CHANGE_ME"):
+            setattr(cfg.web, k, None)
+    if cfg.web.session_days <= 0:
+        raise ConfigError("web.session_days 는 0보다 커야 합니다")
     a = cfg.alarm
     levels = [v for v in (a.interest_mm, a.caution_mm, a.warning_mm, a.critical_mm) if v is not None]
     if levels != sorted(levels):

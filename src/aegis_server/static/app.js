@@ -27,6 +27,7 @@ function fmtAge(s) {
 }
 async function getJSON(url) {
   const r = await fetch(url);
+  if (r.status === 401) { location.href = "/login"; throw new Error("로그인이 필요합니다"); }
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json();
 }
@@ -34,6 +35,7 @@ async function postJSON(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { location.href = "/login"; throw new Error("로그인이 필요합니다"); }
   if (!r.ok || j.ok === false) throw new Error(j.error || `오류 ${r.status}`);
   return j;
 }
@@ -478,7 +480,36 @@ async function refresh() {
     const b = $("#broker"); b.textContent = "서버 응답 없음"; b.className = "pill bad";
   }
 }
+// ---------- 로그인 계정 ----------
+async function loadMe() {
+  state.me = await getJSON("/api/me");
+  const admin = state.me.role === "admin";
+  $("#me").textContent = `${state.me.user} (${admin ? "관리자" : "보기 전용"})`;
+  document.body.classList.toggle("viewer", !admin);
+  $('#tabs button[data-tab="settings"]').hidden = !admin;
+  if (admin) {
+    const users = await getJSON("/api/users");
+    $("#pw-user").replaceChildren(...users.map((u) => el("option", { value: u.user,
+      text: `${u.user} (${u.role === "admin" ? "관리자" : "보기 전용"})` })));
+  }
+}
+$("#logout").addEventListener("click", async () => {
+  await fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  location.href = "/login";
+});
+$("#pw-save").addEventListener("click", async () => {
+  const user = $("#pw-user").value, a = $("#pw-new").value, b = $("#pw-new2").value;
+  if (a !== b) return showMsg("#pw-msg", "두 비밀번호가 다릅니다", false);
+  try {
+    const j = await postJSON("/api/password", { user, password: a });
+    $("#pw-new").value = ""; $("#pw-new2").value = "";
+    if (j.relogin) { location.href = "/login"; return; }
+    showMsg("#pw-msg", `${user} 비밀번호를 바꿨습니다. 그 계정으로 로그인해 있던 기기는 다시 로그인해야 합니다.`, true);
+  } catch (e) { showMsg("#pw-msg", e.message, false); }
+});
+
 (async () => {
+  await loadMe();
   await loadSettings();
   await refresh();
   setInterval(refresh, REFRESH_MS);

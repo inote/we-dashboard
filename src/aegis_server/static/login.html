@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 · AWE-20 수위 감시</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="login-page">
+<form id="login" class="login-box" autocomplete="on">
+  <h1>AWE-20 수위 감시</h1>
+  <p class="muted">로그인하세요</p>
+  <label>아이디 <input id="user" name="username" autocomplete="username" autocapitalize="none" required></label>
+  <label>비밀번호 <input id="pw" name="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary" type="submit">로그인</button>
+  <p id="msg" class="msg err" role="alert"></p>
+</form>
+<script>
+document.getElementById("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("msg"); msg.textContent = "";
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user: document.getElementById("user").value.trim(), password: document.getElementById("pw").value }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) location.href = "/"; else msg.textContent = j.error || `오류 ${r.status}`;
+  } catch (err) { msg.textContent = "서버에 연결할 수 없습니다"; }
+});
+</script>
+</body>
+</html>

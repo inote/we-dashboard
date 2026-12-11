@@ -16,7 +16,8 @@ AWE-20 지표면수위센서의 데이터를 **서버 PC**에서 받아 **MariaD
 * 수신: `aegis/sensor/+/{data,status,resp}` (브로커 계정 `server`)
 * 저장: MariaDB 표 `readings`, `events`, `devices`, `settings` (처음 실행 때 자동 생성)
 * 경보: 수위 4단계 **관심 30 / 주의 50 / 경계 100 / 심각 150 mm, 값 이상(>=)**. 화면에서 공통값·장비별 값 변경. offline, 수신 끊김, 센서 alarm·person
-* 화면: 현황, 지도(브이월드, 장비 위도·경도 입력), 그래프, 기록, CSV 내려받기, 설정
+* 화면: 현황, 지도(브이월드, 장비 위도·경도 입력), 그래프, 보고서(장비·기간별), 기록, CSV 내려받기, 설정. 휴대폰 화면 지원
+* 로그인: 관리자 `aegis`(설정 변경 가능), 보기 전용 `user1`. 사무실 망 안의 PC·휴대폰에서 접속
 
 ## 폴더 구성
 
@@ -26,9 +27,11 @@ src/aegis_server/
   collector.py     MQTT 수신, 경보 변화 감시, 보관 기간 지난 데이터 삭제
   store.py         MariaDB 저장·조회
   alarms.py        경보 판정 (수위 4단계 등)
+  auth.py          로그인 계정·세션 (비밀번호 해시)
+  report.py        보고서 계산 (현재·최고·최저, 일별 요약)
   config.py        설정 파일 읽기
   web.py           웹 API, 화면 파일 제공
-  static/          화면 (index.html, app.js, app.css, vendor/leaflet)
+  static/          화면 (index.html, login.html, app.js, app.css, vendor/leaflet)
 config/
   server.example.yaml        설정 예시 (server.yaml 로 복사, git 제외)
   mariadb-init.example.sql   MariaDB 데이터베이스·계정 만들기
@@ -59,3 +62,4 @@ run_server.bat
 
 - [제 001 호 (2026-12-11) 서버 PC 데이터 저장·표시 프로그램](docs/research_notes/001_2026-12-11_서버PC_저장표시_프로그램.md)
 - [제 002 호 (2026-12-11) 별도 저장소 we-dashboard로 분리](docs/research_notes/002_2026-12-11_별도저장소_분리.md)
+- [제 003 호 (2026-12-11) 휴대폰 화면, 기간 보고서, 로그인](docs/research_notes/003_2026-12-11_휴대폰화면_보고서_로그인.md)

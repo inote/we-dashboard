@@ -4,6 +4,7 @@
   AEGIS_TEST_DB="host:port:user:password:database"   예) 127.0.0.1:3306:aegis_test:testpw:aegis_test
 시험할 때마다 그 데이터베이스의 표를 지우므로 실제 운영 DB 를 넣지 마세요.
 """
+import http.cookiejar
 import json
 import os
 import sys
@@ -45,17 +46,25 @@ def env():
     from aegis_server.web import DashboardServer
     cfg = ServerConfig()
     cfg.web.port = 0
+    cfg.web.admin_password, cfg.web.user1_password = ADMIN_PW, USER_PW
     store = fresh_store()
     col = Collector(cfg, store)
     web = DashboardServer(cfg, store, col.info, col.check_alarms)
     web.start()
+    JAR.clear()
+    assert post(web, "/api/login", {"user": "aegis", "password": ADMIN_PW})[0] == 200
     yield cfg, store, col, web
     web.stop()
     store.close()
 
 
+ADMIN_PW, USER_PW = "admin-test-pw", "user1-test-pw"
+JAR = http.cookiejar.CookieJar()
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(JAR))
+
+
 def get(web, path):
-    with urllib.request.urlopen(f"http://127.0.0.1:{web.port}{path}") as r:
+    with OPENER.open(f"http://127.0.0.1:{web.port}{path}") as r:
         return r.read()
 
 
@@ -65,7 +74,7 @@ def post(web, path, body, headers=None):
     req = urllib.request.Request(f"http://127.0.0.1:{web.port}{path}",
                                  data=json.dumps(body).encode(), headers=h, method="POST")
     try:
-        with urllib.request.urlopen(req) as r:
+        with OPENER.open(req) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read())
@@ -211,3 +220,70 @@ def test_report_api(env):
         with pytest.raises(urllib.error.HTTPError) as e:
             get(web, f"/api/report?{bad}")
         assert e.value.code == 400
+
+
+def test_password_hash():
+    from aegis_server import auth
+    h = auth.hash_password("비밀번호123", iterations=1000)
+    assert h.startswith("pbkdf2_sha256$1000$") and "비밀번호" not in h
+    assert auth.check_password("비밀번호123", h) and not auth.check_password("비밀번호124", h)
+    assert not auth.check_password("x", "garbage")
+
+
+@needs_db
+def test_login_roles_and_password(env):
+    cfg, store, col, web = env
+    users = store.get_setting("users")
+    assert set(users) == {"aegis", "user1"} and users["user1"]["role"] == "viewer"
+    assert ADMIN_PW not in json.dumps(users)
+    assert json.loads(get(web, "/api/me")) == {"user": "aegis", "role": "admin"}
+    # 로그아웃하면 API 401, 화면은 /login 으로
+    post(web, "/api/logout", {})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        get(web, "/api/devices")
+    assert e.value.code == 401
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.build_opener(NoRedirect).open(f"http://127.0.0.1:{web.port}/")
+    assert e.value.code == 302 and e.value.headers["Location"] == "/login"
+    assert b"<form" in get(web, "/login")
+    # 보기 전용: 읽기는 되고 저장은 403
+    assert post(web, "/api/login", {"user": "user1", "password": "wrong"})[0] == 401
+    assert post(web, "/api/login", {"user": "user1", "password": USER_PW})[0] == 200
+    assert "devices" in json.loads(get(web, "/api/devices"))
+    code, j = post(web, "/api/map", {"vworld_key": "ABCD"})
+    assert code == 403
+    assert post(web, "/api/password", {"user": "user1", "password": "new-pass-123"})[0] == 403
+    # 관리자가 user1 비밀번호 변경 → user1 기존 로그인 끊김
+    user1_cookies = list(JAR)
+    JAR.clear()
+    assert post(web, "/api/login", {"user": "aegis", "password": ADMIN_PW})[0] == 200
+    assert post(web, "/api/password", {"user": "user1", "password": "short"})[0] == 400
+    assert post(web, "/api/password", {"user": "user1", "password": "new-pass-123"})[0] == 200
+    JAR.clear()
+    for c in user1_cookies:
+        JAR.set_cookie(c)
+    assert post(web, "/api/map", {"vworld_key": "ABCD"})[0] == 401
+    assert post(web, "/api/login", {"user": "user1", "password": "new-pass-123"})[0] == 200
+    # 처음 비밀번호는 계정이 이미 있으면 다시 쓰지 않음 (재시작해도 바뀐 비밀번호 유지, 로그인도 유지)
+    from aegis_server.web import DashboardServer
+    web2 = DashboardServer(cfg, store)
+    assert web2.auth.generated == {} and not web2.auth.login("1.1.1.1", "user1", USER_PW)
+    assert any(v["user"] == "user1" for v in web2.auth.sessions.values())
+
+
+@needs_db
+def test_login_lockout_and_generated_passwords():
+    from aegis_server import auth
+    s = fresh_store()
+    a = auth.Auth(s, {"aegis": None, "user1": "given-pw-1"})
+    assert set(a.generated) == {"aegis"} and len(a.generated["aegis"]) >= 12
+    assert a.login("ip", "aegis", a.generated["aegis"])
+    for _ in range(auth.MAX_FAILS):
+        assert a.login("ip2", "aegis", "bad") is None
+    assert a.locked("ip2") and not a.locked("ip")
+    s.close()
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None

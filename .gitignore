@@ -34,3 +34,4 @@ Thumbs.db
 # 화면 캡처 (비밀번호 등이 찍힐 수 있음)
 /스크린샷*.png
 /Screenshot*.png
+config/initial_passwords.txt
