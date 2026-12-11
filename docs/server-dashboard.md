@@ -108,18 +108,28 @@ INFO aegis_server.collector: 브로커 접속됨 192.168.1.100:1883
 사용자 결정(2026-12-11): **같은 사무실 망(Wi-Fi) 안에서만** 접속합니다. 공유기 포트 개방 등 외부 인터넷 공개는 하지 않습니다.
 
 1. `config\server.yaml`의 `web.host`를 `0.0.0.0`으로 두고 프로그램을 다시 시작합니다 (`127.0.0.1`이면 서버 PC에서만 열림).
-2. 서버 PC의 사무실 망 IP를 확인합니다: PowerShell `ipconfig` → 사무실 Wi-Fi(또는 유선) 어댑터의 IPv4 주소 [확인 필요: 서버 PC가 사무실 망에 연결된 어댑터].
-3. 관리자 PowerShell에서 방화벽 규칙을 추가합니다. `RemoteAddress`는 사무실 망 대역으로 좁힙니다 (예: 사무실 망이 192.168.0.x 이면 `192.168.0.0/24`) [확인 필요: 사무실 망 대역].
+2. 서버 PC의 사무실 망 IP를 확인합니다: PowerShell `ipconfig` → 사무실 Wi-Fi(또는 유선) 어댑터의 IPv4 주소 (2026-12-11 확인: 사무실 Wi-Fi 192.168.219.212, 유선 192.168.1.10은 센서·브로커 시험망). 공유기에서 이 PC에 IP를 고정(DHCP 예약)해 두면 주소가 바뀌지 않습니다.
+3. 관리자 PowerShell에서 방화벽 규칙을 추가합니다. `RemoteAddress`는 사무실 망 대역으로 좁힙니다 (사무실 망: `192.168.219.0/24`, 사용자 확인 2026-12-11).
 
 ```powershell
-New-NetFirewallRule -DisplayName "aegis 대시보드 8080" -Direction Inbound -Protocol TCP -LocalPort 8080 `
-  -Action Allow -Profile Private,Domain -RemoteAddress 192.168.0.0/24
+New-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" -Direction Inbound -Protocol TCP -LocalPort 8080 `
+  -Action Allow -Profile Any -RemoteAddress 192.168.219.0/24
 ```
 
 4. 휴대폰을 사무실 Wi-Fi에 연결하고 브라우저에서 `http://서버PC주소:8080/` 을 엽니다. 홈 화면에 추가하면 앱처럼 쓸 수 있습니다.
 
+규칙 이름은 서버 PC에 실제로 만든 이름(`aegis 대시보드 8080 (사무실 망)`)을 씁니다. 허용 대역 확인·변경·일시 중지:
+
+```powershell
+Get-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" | Get-NetFirewallAddressFilter
+Set-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)" -RemoteAddress 192.168.219.0/24,10.0.0.0/24   # 대역 추가 예
+Disable-NetFirewallRule -DisplayName "aegis 대시보드 8080 (사무실 망)"                                        # 다시 이 PC만
+```
+
+**외부(인터넷)에 나중에 열 때** (사용자 결정 2026-12-11: 지금은 막아 둠): 방화벽 규칙만 넓히지 말고 먼저 ① HTTPS 적용(역방향 프록시 등), ② 관리자·user1 비밀번호를 길게 변경, ③ 공유기 포트 개방 대신 VPN이나 터널 검토 [방식 결정 필요]. 이 세 가지 뒤에 허용 대역을 바꿉니다.
+
 참고: 접속은 HTTP(암호화 없음)입니다. 같은 망 안에서만 쓰는 조건으로 정했고, 외부에 열 때는 HTTPS를 먼저 넣어야 합니다.
-Windows 네트워크 프로필이 "공용"이면 위 규칙(Private, Domain)이 적용되지 않으니 사무실 망을 "개인"으로 바꾸세요.
+규칙은 네트워크 프로필(공용·개인)과 관계없이 적용되고, 허용 대역으로만 제한합니다. 그 밖의 주소는 Windows 기본 정책(인바운드 차단)으로 막힙니다.
 
 ## 7. 시험 (개발용)
 
