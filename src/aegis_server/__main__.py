@@ -29,9 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, config_mod.ConfigError, TypeError, ValueError) as e:
         log.error("설정 파일 오류: %s", e)
         return 2
-    if cfg.mqtt.username and not cfg.mqtt.password:
-        log.warning("MQTT 비밀번호가 없습니다 (server.yaml 또는 환경 변수 %s)",
-                    config_mod.PASSWORD_ENV)
+    for b in cfg.brokers:
+        log.info("브로커 [%s] %s: %s:%s (client_id %s)", b.id, b.name, b.host, b.port, b.client_id)
+        if b.username and not b.password:
+            log.warning("[%s] MQTT 비밀번호가 없습니다 (server.yaml)", b.id)
 
     try:
         store = Store(cfg.db)

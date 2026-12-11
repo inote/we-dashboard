@@ -15,6 +15,22 @@ mqtt:
   qos: 1
   keepalive: 60
 
+# 계측 장소가 여럿이면 장소마다 브로커를 적습니다 (사용자 결정 2026-12-11: 대시보드가 브로커마다 직접 접속).
+# brokers 가 없으면 위 mqtt 하나를 장소 site1("현장 1")로 씁니다.
+# 각 항목에 적지 않은 값(port, username, topic_prefix 등)은 위 mqtt 값을 따릅니다. 비밀번호는 브로커마다 적습니다.
+# client_id 를 안 적으면 "mqtt.client_id-장소id" (예: server-pc-site2)가 되어 겹치지 않습니다.
+# id 는 DB에 장소 구분으로 저장되므로 한 번 정하면 바꾸지 마세요.
+#brokers:
+#  - id: site1                 # 영문·숫자·_- 16자 이내
+#    name: 본사 시험장           # 화면에 보이는 이름
+#    host: 192.168.1.100
+#    password: "CHANGE_ME"
+#    client_id: server-pc      # 지금 쓰는 값을 그대로 두면 기존 연결과 같음
+#  - id: site2
+#    name: 2호 계측장소
+#    host: 10.20.0.5             # [그 장소 브로커 주소]
+#    password: "CHANGE_ME"
+
 web:
   host: 0.0.0.0               # 사무실 망의 다른 PC·휴대폰에서도 열림 (방화벽 규칙: docs/server-dashboard.md 6장). 이 PC만: 127.0.0.1
   port: 28000                 # 사용자 결정 2026-12-11. 브라우저: http://서버PC주소:28000/

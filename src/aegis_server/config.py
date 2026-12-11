@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,16 @@ class MqttConfig:
     topic_prefix: str = "aegis/sensor"
     qos: int = 1
     keepalive: int = 60
+
+
+@dataclass
+class BrokerConfig(MqttConfig):
+    """계측 장소 하나의 브로커 (사용자 결정 2026-12-11: 장소마다 브로커, 대시보드가 각각 접속)."""
+    id: str = "site1"          # 장소 구분 키 (영문·숫자·_-, 16자). DB readings·devices 의 site 에 저장
+    name: str = "현장 1"        # 화면에 보이는 장소 이름
+
+
+BROKER_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,16}")
 
 
 @dataclass
@@ -77,6 +88,8 @@ class MapConfig:
 @dataclass
 class ServerConfig:
     mqtt: MqttConfig = field(default_factory=MqttConfig)
+    # 장소별 브로커 목록. 설정 파일에 brokers 가 없으면 mqtt 항목 하나를 site1 로 씀
+    brokers: list[BrokerConfig] = field(default_factory=lambda: [BrokerConfig()])
     web: WebConfig = field(default_factory=WebConfig)
     alarm: AlarmConfig = field(default_factory=AlarmConfig)
     map: MapConfig = field(default_factory=MapConfig)
@@ -94,6 +107,34 @@ def _section(cls, raw: Any, name: str):
     if unknown:
         raise ConfigError(f"{name}: 모르는 항목 {sorted(unknown)}")
     return cls(**raw)
+
+
+def _brokers(raw: Any, base: MqttConfig) -> list[BrokerConfig]:
+    """brokers 목록 읽기. 각 항목에 없는 값은 mqtt 항목 값을 따름 (비밀번호 제외)."""
+    if raw is None:
+        return [BrokerConfig(**{**base.__dict__})]
+    if not isinstance(raw, list) or not raw:
+        raise ConfigError("brokers 는 하나 이상의 목록이어야 합니다")
+    out: list[BrokerConfig] = []
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ConfigError(f"brokers[{i}] 는 사전 형식이어야 합니다")
+        unknown = set(item) - set(BrokerConfig.__dataclass_fields__)
+        if unknown:
+            raise ConfigError(f"brokers[{i}]: 모르는 항목 {sorted(unknown)}")
+        if "id" not in item or not BROKER_ID_RE.fullmatch(str(item["id"])):
+            raise ConfigError(f"brokers[{i}].id 는 영문·숫자·_- 1~16자로 꼭 적어 주세요")
+        merged = {**base.__dict__, "password": None, "client_id": f"{base.client_id}-{item['id']}"}
+        b = BrokerConfig(**{**merged, "name": str(item["id"]), **item})
+        if b.password in ("", "CHANGE_ME"):
+            b.password = None
+        out.append(b)
+    for key in ("id", "client_id"):
+        vals = [getattr(b, key) for b in out]
+        dup = sorted({v for v in vals if vals.count(v) > 1})
+        if dup:
+            raise ConfigError(f"brokers: {key} 가 겹칩니다 {dup} (같은 client_id 는 브로커가 서로 끊음)")
+    return out
 
 
 def load(path: str | Path) -> ServerConfig:
@@ -114,6 +155,7 @@ def load(path: str | Path) -> ServerConfig:
         cfg.mqtt.password = env_pw
     if cfg.mqtt.password in ("", "CHANGE_ME"):
         cfg.mqtt.password = None
+    cfg.brokers = _brokers(raw.get("brokers"), cfg.mqtt)
     env_db = os.environ.get(DB_PASSWORD_ENV)
     if env_db:
         cfg.db.password = env_db
