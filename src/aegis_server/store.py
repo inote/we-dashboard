@@ -247,6 +247,14 @@ class Store:
         step = max(1, -(-len(rows) // max_points))   # 너무 많으면 고르게 솎아냄
         return [{"ts": from_dt(r["ts"]), "data": json.loads(r["payload"])} for r in rows[::step]]
 
+    def level_points(self, dev: str, since: float, until: float) -> list[tuple[float, float]]:
+        """보고서용: 기간 안의 (시각, 수위) 전체. 수위가 없는 행은 뺌."""
+        def fn(c):
+            c.execute("SELECT ts, water_level_mm FROM readings WHERE dev=%s AND ts>=%s AND ts<%s"
+                      " AND water_level_mm IS NOT NULL ORDER BY ts", (dev, to_dt(since), to_dt(until)))
+            return c.fetchall()
+        return [(from_dt(r["ts"]), r["water_level_mm"]) for r in self._run(fn)]
+
     def events(self, dev: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         q = "SELECT dev, ts, kind, detail FROM events"
         args: list[Any] = []

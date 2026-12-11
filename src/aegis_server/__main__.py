@@ -45,6 +45,14 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         log.error("웹 포트 %s:%s 를 열 수 없습니다: %s", cfg.web.host, cfg.web.port, e)
         return 3
+    if web.auth.generated:
+        # 처음 만든 계정의 비밀번호를 server.yaml 옆 파일에 적음 (git 제외, 로그에는 남기지 않음)
+        from pathlib import Path
+        pf = Path(args.config).resolve().parent / "initial_passwords.txt"
+        with open(pf, "a", encoding="utf-8") as f:
+            for user, pw in web.auth.generated.items():
+                f.write(f"{user}\t{pw}\n")
+        log.warning("로그인 계정을 처음 만들었습니다. 비밀번호: %s (로그인 후 '설정'에서 바꾸고 이 파일은 지우세요)", pf)
     web.start()
     url = f"http://{'127.0.0.1' if cfg.web.host in ('0.0.0.0', '') else cfg.web.host}:{web.port}/"
     log.info("대시보드: %s  (DB: MariaDB %s:%s/%s)", url, cfg.db.host, cfg.db.port, cfg.db.database)

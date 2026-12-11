@@ -1,5 +1,8 @@
 """로컬 웹 대시보드 (표준 라이브러리 http.server, 외부 CDN 없음. 지도 라이브러리는 static/vendor 에 포함).
 
+로그인 (auth.py): /login 화면, POST /api/login {"user","password"}, POST /api/logout, GET /api/me
+  로그인하지 않으면 화면은 /login 으로 보내고 /api/* 는 401. 저장(POST)과 /api/users 는 관리자만(403)
+
 읽기
   /                         대시보드 화면
   /static/...               화면 파일
@@ -13,6 +16,7 @@
                              "devices": {"WE-0001": {...일부만 가능...}}}
   /api/device_meta          {"dev", "name", "lat", "lon", "memo"}
   /api/map                  {"vworld_key", "vworld_layer"}
+  /api/password             {"user", "password"}   (관리자가 계정 비밀번호 변경)
 """
 from __future__ import annotations
 
@@ -23,12 +27,13 @@ import re
 import threading
 import time
 from datetime import datetime
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from . import alarms
+from . import alarms, auth, report
 from .config import ServerConfig
 from .store import KST, Store
 
@@ -88,6 +93,8 @@ class DashboardServer:
         self.store = store
         self.broker_info = broker_info or (lambda: {})
         self.on_settings_changed = on_settings_changed or (lambda: None)
+        self.auth = auth.Auth(store, {"aegis": cfg.web.admin_password, "user1": cfg.web.user1_password},
+                              cfg.web.session_days)
         self.httpd = ThreadingHTTPServer((cfg.web.host, cfg.web.port), self._make_handler())
         self.thread: threading.Thread | None = None
 
@@ -211,11 +218,28 @@ class DashboardServer:
                 self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                            "application/json; charset=utf-8")
 
+            def _token(self) -> str | None:
+                c = SimpleCookie()
+                try:
+                    c.load(self.headers.get("Cookie") or "")
+                except Exception:
+                    return None
+                m = c.get(auth.COOKIE)
+                return m.value if m else None
+
+            def _ip(self) -> str:
+                return self.client_address[0]
+
             def do_GET(self):
                 u = urlparse(self.path)
                 q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+                me = server.auth.who(self._token())
                 try:
-                    if u.path in ("/", "/index.html"):
+                    if u.path in ("/login", "/login.html"):
+                        self._send(200, _static("login.html"), "text/html; charset=utf-8")
+                    elif u.path in ("/", "/index.html") and not me:
+                        self._send(302, b"", "text/plain", {"Location": "/login"})
+                    elif u.path in ("/", "/index.html"):
                         self._send(200, _static("index.html"), "text/html; charset=utf-8")
                     elif u.path == "/favicon.ico":
                         self.send_response(204)
@@ -229,6 +253,14 @@ class DashboardServer:
                         if ctype.startswith("text/") or ctype.endswith("javascript"):
                             ctype += "; charset=utf-8"
                         self._send(200, body, ctype)
+                    elif u.path.startswith("/api/") and not me:
+                        self._json({"error": "로그인이 필요합니다"}, 401)
+                    elif u.path == "/api/me":
+                        self._json(me)
+                    elif u.path == "/api/users":
+                        if me["role"] != auth.ADMIN:
+                            return self._json({"error": "관리자만 볼 수 있습니다"}, 403)
+                        self._json(server.auth.list_users())
                     elif u.path == "/api/devices":
                         self._json(server.api_devices())
                     elif u.path == "/api/settings":
@@ -245,6 +277,17 @@ class DashboardServer:
                             raise BadRequest("dev 형식 오류")
                         limit = min(max(int(q.get("limit", 200)), 1), 2000)
                         self._json(server.store.events(dev, limit))
+                    elif u.path == "/api/report":
+                        dev = q.get("dev", "")
+                        if not DEV_RE.fullmatch(dev):
+                            raise BadRequest("dev 형식 오류")
+                        d_from, d_to = _day(q["from"]), _day(q["to"])
+                        if d_to[0] < d_from[0]:
+                            raise BadRequest("종료일이 시작일보다 빠릅니다")
+                        if d_to[0] - d_from[0] > 366 * 86400:
+                            raise BadRequest("기간은 1년 이내로 골라 주세요")
+                        pts = server.store.level_points(dev, d_from[0], d_to[0] + 86400)
+                        self._json({"dev": dev, "from": d_from[1], "to": d_to[1], **report.summarize(pts)})
                     elif u.path == "/api/export.csv":
                         dev = q.get("dev") or None
                         if dev and not DEV_RE.fullmatch(dev):
@@ -272,7 +315,36 @@ class DashboardServer:
                     if n > MAX_BODY:
                         raise BadRequest("요청이 너무 큽니다")
                     body = json.loads(self.rfile.read(n) or b"{}")
-                    if u.path == "/api/thresholds":
+                    if not isinstance(body, dict):
+                        raise BadRequest("JSON 객체가 필요합니다")
+                    if u.path == "/api/login":
+                        if server.auth.locked(self._ip()):
+                            return self._json({"ok": False, "error": "여러 번 틀려 잠시 막혔습니다. 5분 뒤 다시 하세요"}, 429)
+                        token = server.auth.login(self._ip(), body.get("user"), body.get("password"))
+                        if not token:
+                            log.warning("로그인 실패: %s (%s)", str(body.get("user"))[:20], self._ip())
+                            return self._json({"ok": False, "error": "아이디 또는 비밀번호가 틀립니다"}, 401)
+                        age = int(server.auth.session_s)
+                        body_out = json.dumps({"ok": True, **server.auth.who(token)}, ensure_ascii=False).encode()
+                        return self._send(200, body_out, "application/json; charset=utf-8", {
+                            "Set-Cookie": f"{auth.COOKIE}={token}; Max-Age={age}; Path=/; HttpOnly; SameSite=Strict"})
+                    if u.path == "/api/logout":
+                        server.auth.logout(self._token())
+                        return self._send(200, b'{"ok": true}', "application/json; charset=utf-8", {
+                            "Set-Cookie": f"{auth.COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict"})
+                    me = server.auth.who(self._token())
+                    if not me:
+                        return self._json({"ok": False, "error": "로그인이 필요합니다"}, 401)
+                    if me["role"] != auth.ADMIN:
+                        return self._json({"ok": False, "error": "보기 전용 계정은 바꿀 수 없습니다"}, 403)
+                    if u.path == "/api/password":
+                        try:
+                            server.auth.set_password(body.get("user"), body.get("password"))
+                        except ValueError as e:
+                            raise BadRequest(str(e)) from None
+                        log.info("비밀번호 변경: %s (%s가 변경)", body.get("user"), me["user"])
+                        self._json({"ok": True, "relogin": body.get("user") == me["user"]})
+                    elif u.path == "/api/thresholds":
                         self._json({"ok": True, "thresholds": server.save_thresholds(body)})
                     elif u.path == "/api/device_meta":
                         server.save_meta(body)
