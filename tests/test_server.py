@@ -152,7 +152,7 @@ def test_meta_map_and_csv(env):
     today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 9 * 3600))
     csv = get(web, f"/api/export.csv?from={today}&to={today}").decode("utf-8-sig")
     lines = csv.strip().splitlines()
-    assert lines[0].startswith("time_kst,dev,uptime_s") and len(lines) == 2
+    assert lines[0].startswith("time_kst,dev,site,uptime_s") and len(lines) == 2 and ",site1," in lines[1]
     assert b"<html" in get(web, "/") and b"Leaflet" in get(web, "/static/vendor/leaflet/leaflet.js")
 
 
@@ -287,3 +287,46 @@ def test_login_lockout_and_generated_passwords():
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+def test_brokers_config(tmp_path):
+    p = tmp_path / "s.yaml"
+    p.write_text("mqtt: {host: 1.1.1.1, password: pw0, client_id: srv}\n", encoding="utf-8")
+    c = load(p)   # brokers 없으면 mqtt 하나를 site1 로
+    assert [(b.id, b.host, b.password, b.client_id) for b in c.brokers] == [("site1", "1.1.1.1", "pw0", "srv")]
+    p.write_text("mqtt: {host: 1.1.1.1, password: pw0, client_id: srv, username: server}\n"
+                 "brokers:\n - {id: a, name: 본사, password: pa}\n - {id: b, host: 2.2.2.2, password: CHANGE_ME}\n",
+                 encoding="utf-8")
+    a, b = load(p).brokers
+    assert (a.name, a.host, a.password, a.client_id, a.username) == ("본사", "1.1.1.1", "pa", "srv-a", "server")
+    assert (b.name, b.host, b.password, b.client_id) == ("b", "2.2.2.2", None, "srv-b")
+    for bad in ("brokers: []\n", "brokers:\n - {name: x}\n", "brokers:\n - {id: 'a b'}\n",
+                "brokers:\n - {id: a}\n - {id: a}\n", "brokers:\n - {id: a, client_id: x}\n - {id: b, client_id: x}\n",
+                "brokers:\n - {id: a, foo: 1}\n"):
+        p.write_text(bad, encoding="utf-8")
+        with pytest.raises(ConfigError):
+            load(p)
+
+
+@needs_db
+def test_multi_broker_sites(env):
+    cfg, store, col, web = env
+    from aegis_server.collector import Collector
+    from aegis_server.config import BrokerConfig
+    cfg.brokers = [BrokerConfig(id="s1", name="본사", topic_prefix="aegis/sensor"),
+                   BrokerConfig(id="s2", name="2호", topic_prefix="site2/sensor", client_id="x2")]
+    c2 = Collector(cfg, store)
+    assert len(c2.links) == 2 and c2.info()["count"] == 2 and c2.info()["up"] == 0
+    c2.handle("aegis/sensor/WE-0001/data", json.dumps(SAMPLE).encode(), site="s1")
+    c2.handle("site2/sensor/WE-0002/data", json.dumps(dict(SAMPLE, dev="WE-0002")).encode(), site="s2")
+    c2.handle("aegis/sensor/WE-0003/data", b"{}", site="s2")   # s2 의 접두어가 아니면 무시
+    web.cfg.brokers = cfg.brokers
+    devs = {d["dev"]: d for d in json.loads(get(web, "/api/devices"))["devices"]}
+    assert set(devs) == {"WE-0001", "WE-0002"}
+    assert (devs["WE-0001"]["site"], devs["WE-0001"]["site_name"]) == ("s1", "본사")
+    assert (devs["WE-0002"]["site"], devs["WE-0002"]["site_name"]) == ("s2", "2호")
+    assert [s["id"] for s in json.loads(get(web, "/api/settings"))["sites"]] == ["s1", "s2"]
+    # 같은 ID 가 다른 장소에서 오면 기록을 남김
+    c2.handle("site2/sensor/WE-0001/data", json.dumps(SAMPLE).encode(), site="s2")
+    ev = json.loads(get(web, "/api/events?dev=WE-0001"))
+    assert any(e["kind"] == "site" and e["detail"] == "s1 → s2" for e in ev)

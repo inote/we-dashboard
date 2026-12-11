@@ -125,6 +125,7 @@ class DashboardServer:
     def api_devices(self) -> dict[str, Any]:
         now = time.time()
         th = self.thresholds()
+        sites = {b.id: b.name for b in self.cfg.brokers}
         devs = []
         for d in self.store.devices():
             levels = alarms.resolve(th, d["dev"])
@@ -133,12 +134,14 @@ class DashboardServer:
             d["levels"] = levels
             d["alarms"] = [{"kind": k, "label": alarms.LABELS[k]} for k in act]
             d["stage"] = alarms.level_stage((d["last_payload"] or {}).get("water_level_mm"), levels)
+            d["site_name"] = sites.get(d.get("site") or "", d.get("site"))
             devs.append(d)
         return {"now": now, "broker": self.broker_info(), "devices": devs,
                 "stale_s": self.cfg.alarm.stale_s}
 
     def api_settings(self) -> dict[str, Any]:
         return {"thresholds": self.thresholds(), "map": self.map_settings(),
+                "sites": [{"id": b.id, "name": b.name} for b in self.cfg.brokers],
                 "stale_s": self.cfg.alarm.stale_s,
                 "stages": [{"key": k, "label": alarms.LABELS[k.removesuffix("_mm")]}
                            for k in alarms.LEVEL_KEYS]}

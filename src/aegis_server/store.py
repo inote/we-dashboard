@@ -61,6 +61,9 @@ SCHEMA = [
         lon           DOUBLE       NULL,
         memo          VARCHAR(200) NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
+    # 장소(브로커) 구분 (2026-12-11 추가). 이미 있는 표에도 열을 더함
+    "ALTER TABLE readings ADD COLUMN IF NOT EXISTS site VARCHAR(16) NULL AFTER dev",
+    "ALTER TABLE devices ADD COLUMN IF NOT EXISTS site VARCHAR(16) NULL AFTER dev",
     """CREATE TABLE IF NOT EXISTS settings (
         k   VARCHAR(64)  NOT NULL PRIMARY KEY,
         v   LONGTEXT     NOT NULL,
@@ -137,29 +140,36 @@ class Store:
             self.conn.close()
 
     # ---------- 쓰기 ----------
-    def add_reading(self, dev: str, payload: dict[str, Any], ts: float | None = None) -> None:
+    def add_reading(self, dev: str, payload: dict[str, Any], ts: float | None = None,
+                    site: str | None = None) -> str | None:
+        """저장하고, 이 장비가 전에 다른 장소(site)에서 왔으면 그 장소를 돌려줌."""
         dt = to_dt(time.time() if ts is None else ts)
         raw = json.dumps(payload, ensure_ascii=False)
         up = payload.get("uptime_s")
 
         def fn(c):
+            c.execute("SELECT site FROM devices WHERE dev=%s", (dev,))
+            row = c.fetchone()
             c.execute(
-                "INSERT INTO readings(dev, ts, uptime_s, water_level_mm, alarm, person, payload)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                (dev, dt, up if isinstance(up, int) and not isinstance(up, bool) else None,
+                "INSERT INTO readings(dev, site, ts, uptime_s, water_level_mm, alarm, person, payload)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                (dev, site, dt, up if isinstance(up, int) and not isinstance(up, bool) else None,
                  _num(payload.get("water_level_mm")), _text(payload.get("alarm")),
                  _text(payload.get("person")), raw))
             c.execute(
-                "INSERT INTO devices(dev, last_ts, last_payload) VALUES (%s,%s,%s)"
+                "INSERT INTO devices(dev, site, last_ts, last_payload) VALUES (%s,%s,%s,%s)"
                 # 늦게 도착한 옛 데이터가 최신값을 덮지 않게 (SET 은 왼쪽부터 적용됨)
                 " ON DUPLICATE KEY UPDATE"
+                " site=IF(last_ts IS NULL OR VALUES(last_ts) >= last_ts, COALESCE(VALUES(site), site), site),"
                 " last_payload=IF(last_ts IS NULL OR VALUES(last_ts) >= last_ts,"
                 "                 VALUES(last_payload), last_payload),"
                 " last_ts=IF(last_ts IS NULL OR VALUES(last_ts) >= last_ts, VALUES(last_ts), last_ts)",
-                (dev, dt, raw))
-        self._run(fn)
+                (dev, site, dt, raw))
+            old = row["site"] if row else None
+            return old if old and site and old != site else None
+        return self._run(fn)
 
-    def set_status(self, dev: str, status: str, ts: float | None = None) -> bool:
+    def set_status(self, dev: str, status: str, ts: float | None = None, site: str | None = None) -> bool:
         """status 를 저장하고, 값이 바뀌었으면 True."""
         dt = to_dt(time.time() if ts is None else ts)
         status = status[:16]
@@ -168,9 +178,10 @@ class Store:
             c.execute("SELECT status FROM devices WHERE dev=%s FOR UPDATE", (dev,))
             row = c.fetchone()
             c.execute(
-                "INSERT INTO devices(dev, status, status_ts) VALUES (%s,%s,%s)"
-                " ON DUPLICATE KEY UPDATE status=VALUES(status), status_ts=VALUES(status_ts)",
-                (dev, status, dt))
+                "INSERT INTO devices(dev, site, status, status_ts) VALUES (%s,%s,%s,%s)"
+                " ON DUPLICATE KEY UPDATE status=VALUES(status), status_ts=VALUES(status_ts),"
+                " site=COALESCE(site, VALUES(site))",
+                (dev, site, status, dt))
             return row is None or row["status"] != status
         return self._run(fn)
 
@@ -271,7 +282,7 @@ class Store:
 
     def export_csv(self, dev: str | None, since: float, until: float) -> str:
         """Excel 에서 한글이 깨지지 않게 BOM 을 붙인 CSV 문자열."""
-        q = "SELECT dev, ts, payload FROM readings WHERE ts>=%s AND ts<%s"
+        q = "SELECT dev, site, ts, payload FROM readings WHERE ts>=%s AND ts<%s"
         args: list[Any] = [to_dt(since), to_dt(until)]
         if dev:
             q += " AND dev=%s"
@@ -291,9 +302,9 @@ class Store:
         buf = io.StringIO()
         buf.write("﻿")
         w = csv.writer(buf, lineterminator="\r\n")
-        w.writerow(["time_kst", "dev"] + keys)
+        w.writerow(["time_kst", "dev", "site"] + keys)
         for r, p in zip(rows, payloads):
-            w.writerow([r["ts"].strftime("%Y-%m-%d %H:%M:%S"), r["dev"]]
+            w.writerow([r["ts"].strftime("%Y-%m-%d %H:%M:%S"), r["dev"], r["site"] or ""]
                        + [_csv_cell(p.get(k)) for k in keys])
         return buf.getvalue()
 

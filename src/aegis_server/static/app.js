@@ -75,12 +75,21 @@ function renderLegend() {
   }
 }
 
+const multiSite = () => !!(state.settings && state.settings.sites && state.settings.sites.length > 1);
 function renderCards() {
   const box = $("#cards"); box.replaceChildren();
   $("#no-devices").hidden = state.devices.length > 0;
-  for (const d of state.devices) {
+  let lastSite;
+  const order = (state.settings ? state.settings.sites : []).map((x) => x.id);
+  const rank = (d) => { const i = order.indexOf(d.site); return i < 0 ? order.length : i; };
+  const list = multiSite() ? state.devices.slice().sort((a, b) => rank(a) - rank(b) || a.dev.localeCompare(b.dev)) : state.devices;
+  for (const d of list) {
     const p = d.last_payload || {};
     const st = stageOf(d);
+    if (multiSite() && d.site !== lastSite) {   // 장소가 여럿이면 장소별로 묶어 보여 줌
+      lastSite = d.site;
+      box.append(el("h2", { class: "site-head", text: d.site_name || "장소 미확인" }));
+    }
     const head = el("h3", {}, el("span", {}, d.dev, d.name ? ` · ${d.name}` : ""),
       el("span", { class: `stage st-${st}`, text: stageLabel(st) }));
     const lvl = isNum(p.water_level_mm) ? p.water_level_mm : "-";
@@ -183,7 +192,7 @@ function fillDeviceSelects() {
     const s = $(id); const cur = s.value;
     const keep = id === "#l-dev" ? [el("option", { value: "", text: "전체" })] : [];
     s.replaceChildren(...keep, ...state.devices.map((d) => el("option", { value: d.dev,
-      text: id === "#r-dev" && d.name ? `${d.dev} · ${d.name}` : d.dev })));
+      text: id === "#r-dev" ? [d.dev, d.name, multiSite() ? d.site_name : null].filter(Boolean).join(" · ") : d.dev })));
     if ([...s.options].some((o) => o.value === cur)) s.value = cur;
   }
   const d = state.devices.find((x) => x.dev === $("#c-dev").value);
@@ -290,6 +299,7 @@ function renderReport() {
   const j = state.report; const d = state.devices.find((x) => x.dev === j.dev);
   $("#r-body").hidden = false;
   $("#r-title").textContent = `${j.dev}${d && d.name ? " · " + d.name : ""} 수위 보고서`;
+  if (d && d.site_name && multiSite()) $("#r-title").textContent += ` (${d.site_name})`;
   $("#r-sub").textContent = `${j.from} ~ ${j.to} · 측정 ${j.count.toLocaleString("ko-KR")}건`;
   const kp = [["현재 수위", j.current, "기간 마지막 측정"], ["최고 수위", j.max], ["최저 수위", j.min]];
   $("#r-kpis").replaceChildren(...kp.map(([label, p, extra]) => el("div", { class: "kpi" },
@@ -372,7 +382,7 @@ $("#r-dev").addEventListener("change", loadReport);
 document.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", () => { setRange(+b.dataset.days); loadReport(); }));
 
 // ---------- 기록 ----------
-const KIND = { status: "상태", alarm_on: "경보 발생", alarm_off: "경보 해제", resp: "명령 응답", bad_data: "잘못된 데이터" };
+const KIND = { site: "장소 변경", status: "상태", alarm_on: "경보 발생", alarm_off: "경보 해제", resp: "명령 응답", bad_data: "잘못된 데이터" };
 async function loadEvents() {
   fillDeviceSelects();
   const dev = $("#l-dev").value;
@@ -469,8 +479,15 @@ async function refresh() {
   try {
     const j = await getJSON("/api/devices");
     state.devices = j.devices;
-    const b = $("#broker");
-    b.textContent = j.broker.connected ? `브로커 연결됨 ${j.broker.broker}` : `브로커 끊김 ${j.broker.broker || ""}`;
+    const b = $("#broker"), bl = j.broker.brokers || [];
+    if (bl.length <= 1) {
+      const x = bl[0] || {};
+      b.textContent = x.connected ? `브로커 연결됨 ${x.broker}` : `브로커 끊김 ${x.broker || ""}`;
+    } else {   // 장소가 여럿이면 몇 곳이 연결됐는지, 끊긴 곳 이름
+      const down = bl.filter((x) => !x.connected).map((x) => x.name);
+      b.textContent = `브로커 ${j.broker.up}/${j.broker.count} 연결` + (down.length ? ` · 끊김: ${down.join(", ")}` : "");
+    }
+    b.title = bl.map((x) => `${x.name} (${x.id}) ${x.broker} ${x.connected ? "연결됨" : "끊김" + (x.error ? ": " + x.error : "")}`).join("\n");
     b.className = "pill " + (j.broker.connected ? "ok" : "bad");
     $("#updated").textContent = "갱신 " + new Date().toLocaleTimeString("ko-KR", { hour12: false });
     renderCards();
